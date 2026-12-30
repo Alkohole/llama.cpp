@@ -5122,9 +5122,6 @@ llama_context_params llama_context_default_params() {
         /*.cb_eval_user_data           =*/ nullptr,
         /*.type_k                      =*/ GGML_TYPE_F16,
         /*.type_v                      =*/ GGML_TYPE_F16,
-
-        /*.type_k_swa                  =*/ GGML_TYPE_COUNT,
-        /*.type_v_swa                  =*/ GGML_TYPE_COUNT,
         /*.type_act                    =*/ GGML_TYPE_F32,
         /*.moe_cache_size              =*/ 0,
         /*.moe_cache_cpu_share         =*/ 0.0f,
@@ -5141,6 +5138,8 @@ llama_context_params llama_context_default_params() {
         /*.sampler                     =*/ nullptr,
         /*.n_sampler                   =*/ 0,
         /*.ctx_other                   =*/ nullptr,
+        /*.type_k_swa                  =*/ GGML_TYPE_COUNT,
+        /*.type_v_swa                  =*/ GGML_TYPE_COUNT,
     };
 
     return result;
@@ -5187,6 +5186,16 @@ llama_context * llama_init_from_model(
         LLAMA_LOG_WARN("%s: the model has no SWA layers - ignoring the SWA cache types\n", __func__);
         params.type_k_swa = GGML_TYPE_COUNT;
         params.type_v_swa = GGML_TYPE_COUNT;
+    }
+
+    // DeepSeek V4 concatenates raw and compressed KV without a type conversion, so the SWA types are ignored for it (V4.1 casts them, so they apply).
+    // Resolve here, before the validation below, so ignored flags do not error out.
+    if (model->arch == LLM_ARCH_DEEPSEEK4) {
+        if (params.type_k_swa != GGML_TYPE_COUNT || params.type_v_swa != GGML_TYPE_COUNT) {
+            LLAMA_LOG_WARN("%s: ignoring the SWA cache types for DeepSeek V4, using the full-attention cache types\n", __func__);
+        }
+        params.type_k_swa = params.type_k;
+        params.type_v_swa = params.type_v;
     }
 
     if (params.type_k_swa == GGML_TYPE_COUNT) {
