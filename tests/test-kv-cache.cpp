@@ -73,6 +73,7 @@ int main() {
 
             for (bool swa : { false, true }) {
                 model->hparams.is_swa_impl[0] = swa;
+                model->hparams.swa_type = swa ? LLAMA_SWA_TYPE_STANDARD : LLAMA_SWA_TYPE_NONE;
 
                 for (ggml_type type_k : { GGML_TYPE_F16, GGML_TYPE_F8_E4M3 }) {
                     for (ggml_type type_v : { GGML_TYPE_F16, GGML_TYPE_F8_E4M3 }) {
@@ -83,6 +84,15 @@ int main() {
                         (swa ? params.type_k_swa : params.type_k) = type_k;
                         (swa ? params.type_v_swa : params.type_v) = type_v;
                         errors.clear();
+                        if (arch == LLM_ARCH_DEEPSEEK4 && swa) {
+                            // DeepSeek V4 ignores the SWA cache types, so a mismatched SWA pair must be accepted, not rejected
+                            model->hparams.vocab_only = true;
+                            llama_context * ctx = llama_init_from_model(model.get(), params);
+                            GGML_ASSERT(ctx != nullptr);
+                            llama_free(ctx);
+                            model->hparams.vocab_only = false;
+                            continue;
+                        }
                         llama_context * ctx = llama_init_from_model(model.get(), params);
                         GGML_ASSERT(ctx == nullptr);
                         if (type_k == type_v || (!model->hparams.is_mla() && arch != LLM_ARCH_DEEPSEEK4 && arch != LLM_ARCH_DEEPSEEK41)) {
