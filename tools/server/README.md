@@ -95,6 +95,7 @@ For the full list of features, please refer to [server's changelog](https://gith
 | `--op-offload, --no-op-offload` | whether to offload host tensor operations to device (default: true) |
 | `--lora FNAME` | path to LoRA adapter (use comma-separated values to load multiple adapters) |
 | `--lora-scaled FNAME:SCALE,...` | path to LoRA adapter with user defined scaling (format: FNAME:SCALE,...)<br/>note: use comma-separated values |
+| `--lora-device DEVICE` | device to load LoRA adapters to (none = CPU, default: follow the base model layers) |
 | `--control-vector FNAME` | add a control vector<br/>note: use comma-separated values to add multiple control vectors |
 | `--control-vector-scaled FNAME:SCALE,...` | add a control vector with user defined scaling SCALE<br/>note: use comma-separated values (format: FNAME:SCALE,...) |
 | `--control-vector-layer-range START END` | layer range to apply the control vector(s) to, start and end inclusive |

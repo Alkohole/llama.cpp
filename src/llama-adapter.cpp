@@ -148,7 +148,7 @@ llama_adapter_lora_weight * llama_adapter_lora::get_weight(ggml_tensor * w) {
     return nullptr;
 }
 
-static void llama_adapter_lora_init_impl(llama_model & model, FILE * file, llama_adapter_lora & adapter) {
+static void llama_adapter_lora_init_impl(llama_model & model, FILE * file, llama_adapter_lora & adapter, ggml_backend_dev_t device = nullptr) {
     ggml_context * ctx_init;
     gguf_init_params meta_gguf_params = {
         /* .no_alloc = */ true,
@@ -340,10 +340,15 @@ static void llama_adapter_lora_init_impl(llama_model & model, FILE * file, llama
             throw std::runtime_error("LoRA tensor '" + name + "' targets a prism.hadamard latent lookup table, which is not supported");
         }
 
-        auto * buft = ggml_backend_buffer_get_type(model_tensor->buffer);
+        // an explicit device overrides the base model layer placement
+        auto * buft = device ? ggml_backend_dev_buffer_type(device) : ggml_backend_buffer_get_type(model_tensor->buffer);
 
         // do not load loras to extra buffer types (i.e. bufts for repacking) -> use the CPU in that case
+        // an explicit device is used as-is, even if it is a repacking buft
         for (auto & ex : buft_extra) {
+            if (device) {
+                break;
+            }
             if (ex == buft) {
                 LLAMA_LOG_WARN("%s: lora for '%s' cannot use buft '%s', fallback to CPU\n", __func__, model_tensor->name, ggml_backend_buft_name(buft));
 
@@ -444,6 +449,31 @@ llama_adapter_lora * llama_adapter_lora_init(llama_model * model, const char * p
     fclose(file);
 
     return adapter;
+}
+
+llama_adapter_lora * llama_adapter_lora_init_ex(llama_model * model, const char * path_lora, ggml_backend_dev_t device) {
+    LLAMA_LOG_INFO("%s: loading lora adapter from '%s' ...\n", __func__, path_lora);
+
+    FILE * file = ggml_fopen(path_lora, "rb");
+    if (!file) {
+        LLAMA_LOG_ERROR("%s: failed to open '%s': %s\n", __func__, path_lora, strerror(errno));
+        return nullptr;
+    }
+
+    llama_adapter_lora * adapter = new llama_adapter_lora(model);
+
+    try {
+        llama_adapter_lora_init_impl(*model, file, *adapter, device);
+        fclose(file);
+        return adapter;
+    } catch (const std::exception & err) {
+        fclose(file);
+        LLAMA_LOG_ERROR("%s: failed to apply lora adapter: %s\n", __func__, err.what());
+
+        delete adapter;
+    }
+
+    return nullptr;
 }
 
 llama_adapter_lora * llama_adapter_lora_init_from_file_ptr(llama_model * model, FILE * file) {

@@ -1855,7 +1855,7 @@ common_init_result::common_init_result(common_params & params, bool model_only) 
     // load and optionally apply lora adapters
     for (auto & la : params.lora_adapters) {
         llama_adapter_lora_ptr lora;
-        lora.reset(llama_adapter_lora_init(model, la.path.c_str()));
+        lora.reset(llama_adapter_lora_init_ex(model, la.path.c_str(), params.lora_device));
         if (lora == nullptr) {
             COM_ERR("failed to load lora adapter '%s'\n", la.path.c_str());
             return;
