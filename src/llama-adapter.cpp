@@ -451,6 +451,21 @@ llama_adapter_lora * llama_adapter_lora_init(llama_model * model, const char * p
     return adapter;
 }
 
+static llama_adapter_lora * llama_adapter_lora_init_from_file_ptr_impl(llama_model * model, FILE * file, ggml_backend_dev_t device) {
+    llama_adapter_lora * adapter = new llama_adapter_lora(model);
+
+    try {
+        llama_adapter_lora_init_impl(*model, file, *adapter, device);
+        return adapter;
+    } catch (const std::exception & err) {
+        LLAMA_LOG_ERROR("%s: failed to apply lora adapter: %s\n", __func__, err.what());
+
+        delete adapter;
+    }
+
+    return nullptr;
+}
+
 llama_adapter_lora * llama_adapter_lora_init_ex(llama_model * model, const char * path_lora, ggml_backend_dev_t device) {
     LLAMA_LOG_INFO("%s: loading lora adapter from '%s' ...\n", __func__, path_lora);
 
@@ -460,20 +475,10 @@ llama_adapter_lora * llama_adapter_lora_init_ex(llama_model * model, const char 
         return nullptr;
     }
 
-    llama_adapter_lora * adapter = new llama_adapter_lora(model);
+    llama_adapter_lora * adapter = llama_adapter_lora_init_from_file_ptr_impl(model, file, device);
+    fclose(file);
 
-    try {
-        llama_adapter_lora_init_impl(*model, file, *adapter, device);
-        fclose(file);
-        return adapter;
-    } catch (const std::exception & err) {
-        fclose(file);
-        LLAMA_LOG_ERROR("%s: failed to apply lora adapter: %s\n", __func__, err.what());
-
-        delete adapter;
-    }
-
-    return nullptr;
+    return adapter;
 }
 
 llama_adapter_lora * llama_adapter_lora_init_from_file_ptr(llama_model * model, FILE * file) {
@@ -482,18 +487,7 @@ llama_adapter_lora * llama_adapter_lora_init_from_file_ptr(llama_model * model, 
         return nullptr;
     }
 
-    llama_adapter_lora * adapter = new llama_adapter_lora(model);
-
-    try {
-        llama_adapter_lora_init_impl(*model, file, *adapter);
-        return adapter;
-    } catch (const std::exception & err) {
-        LLAMA_LOG_ERROR("%s: failed to apply lora adapter: %s\n", __func__, err.what());
-
-        delete adapter;
-    }
-
-    return nullptr;
+    return llama_adapter_lora_init_from_file_ptr_impl(model, file, nullptr);
 }
 
 int32_t llama_adapter_meta_val_str(const llama_adapter_lora * adapter, const char * key, char * buf, size_t buf_size) {
