@@ -742,6 +742,13 @@ extern "C" {
             struct llama_model * model,
             const char * path_lora);
 
+    // Load a LoRA adapter from file, placing its tensors on the given device instead of following the base model layers
+    // Pass nullptr for device to follow the base model layers (same as llama_adapter_lora_init)
+    LLAMA_API struct llama_adapter_lora * llama_adapter_lora_init_ex(
+            struct llama_model * model,
+            const char * path_lora,
+            ggml_backend_dev_t device);
+
     // Load a LoRA adapter from an open FILE pointer, reading from its current position
     LLAMA_API struct llama_adapter_lora * llama_adapter_lora_init_from_file_ptr(
             struct llama_model * model,
