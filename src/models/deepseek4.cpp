@@ -188,6 +188,8 @@ llama_memory_i * llama_model_deepseek4::create_memory(const llama_memory_params 
                 params.no_alloc,
                 params.type_k,
                 params.type_v,
+                params.type_k_swa,
+                params.type_v_swa,
                 !cparams.flash_attn,
                 cparams.offload_kqv,
                 params.swa_full,
@@ -201,11 +203,14 @@ llama_memory_i * llama_model_deepseek4::create_memory(const llama_memory_params 
                 nullptr);
     }
 
+    // the SWA types are already resolved in llama_init_from_model() (ignored for V4, applied for V4.1)
     return new llama_kv_cache_dsv4(
             *this,
             params.no_alloc,
             params.type_k,
             params.type_v,
+            params.type_k_swa,
+            params.type_v_swa,
             !cparams.flash_attn,
             cparams.offload_kqv,
             params.swa_full,

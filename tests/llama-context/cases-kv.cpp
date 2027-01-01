@@ -852,6 +852,95 @@ struct case_comp_padding : ctx_test {
     }
 };
 
+struct case_swa_type : ctx_test {
+    const char * name() const override { return "swa_type"; }
+
+    const char * description() const override {
+        return "the SWA layers use their own KV cache types, models without a separate SWA cache ignore them";
+    }
+
+    case_result run(model_run & mr) const override {
+        const auto n_ctx_mem = [](llama_context * ctx) {
+            size_t res = 0;
+            for (const auto & [_, data] : llama_get_memory_breakdown(ctx)) {
+                res += data.context;
+            }
+            return res;
+        };
+
+        ctx_opts opts;
+        opts.n_ctx  = 512;
+        opts.n_batch = 512;
+        opts.n_ubatch = 512;
+        opts.fa = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+        opts.type_k = GGML_TYPE_F16;
+        opts.type_v = GGML_TYPE_F16;
+
+        auto ctx_base = mr.ctx(opts);
+        CTX_REQUIRE(ctx_base, "failed to create the context");
+
+        if (llama_get_memory(ctx_base.get()) == nullptr) {
+            return case_result::skip("the model has no memory");
+        }
+
+        char arch_name[64] = {};
+        llama_model_meta_val_str(mr.model, "general.architecture", arch_name, sizeof(arch_name));
+        const llm_arch arch = llama_arch_from_string(arch_name);
+
+        const bool has_swa_cache = (llama_model_n_swa(mr.model) > 0 && arch != LLM_ARCH_MOSHI) || arch == LLM_ARCH_DEEPSEEK41;
+
+        opts.type_k_swa = GGML_TYPE_F32;
+        opts.type_v_swa = GGML_TYPE_F32;
+
+        auto ctx_swa = mr.ctx(opts);
+        CTX_REQUIRE(ctx_swa, "failed to create the context with F32 SWA cache types");
+
+        const size_t n_base = n_ctx_mem(ctx_base.get());
+        const size_t n_swa  = n_ctx_mem(ctx_swa.get());
+
+        CTX_REQUIRE(has_swa_cache ? n_swa > n_base : n_swa == n_base,
+                "unexpected KV cache size: " + std::to_string(n_base) + " -> " + std::to_string(n_swa) + " bytes");
+
+        CTX_REQUIRE(decode_gen(ctx_swa.get(), llama_vocab_n_tokens(llama_model_get_vocab(mr.model)), 0, 0, 32), "decode failed");
+
+        // quantized caches on one side only: decode the same prompt and compare
+        // the logits against the uniform F16 baseline (loose bound, quantization is lossy)
+        const size_t n_tok = std::min<size_t>(mr.tokens.size(), 32);
+        CTX_REQUIRE(n_tok > 0, "no prompt tokens");
+
+        const auto run_config = [&](ggml_type type_k, ggml_type type_v, ggml_type type_k_swa, ggml_type type_v_swa, std::vector<float> & logits) {
+            ctx_opts o = opts;
+            o.type_k = type_k;
+            o.type_v = type_v;
+            o.type_k_swa = type_k_swa;
+            o.type_v_swa = type_v_swa;
+            auto ctx = mr.ctx(o);
+            if (!ctx || !decode_seq(ctx.get(), mr.tokens, 0, (llama_pos) n_tok, 0, true) || !get_current_logits(ctx.get(), logits)) {
+                return false;
+            }
+            return true;
+        };
+
+        std::vector<float> logits_base;
+        if (run_config(GGML_TYPE_F16, GGML_TYPE_F16, GGML_TYPE_F16, GGML_TYPE_F16, logits_base)) {
+            std::vector<float> logits_q;
+            if (run_config(GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, GGML_TYPE_F16, GGML_TYPE_F16, logits_q)) {
+                const logits_diff diff = compare_logits(logits_base.data(), logits_q.data(), logits_base.size());
+                CTX_REQUIRE(diff.n_nan == 0 && diff.nmse() <= 5e-2,
+                        "quantized full-attention cache logits differ too much from the F16 baseline: nmse " + std::to_string(diff.nmse()));
+            }
+            std::vector<float> logits_swa_q;
+            if (run_config(GGML_TYPE_F16, GGML_TYPE_F16, GGML_TYPE_Q8_0, GGML_TYPE_Q8_0, logits_swa_q)) {
+                const logits_diff diff = compare_logits(logits_base.data(), logits_swa_q.data(), logits_base.size());
+                CTX_REQUIRE(diff.n_nan == 0 && diff.nmse() <= 5e-2,
+                        "quantized SWA cache logits differ too much from the F16 baseline: nmse " + std::to_string(diff.nmse()));
+            }
+        }
+
+        return case_result::pass();
+    }
+};
+
 std::vector<ctx_test_ptr> make_kv_cases() {
     std::vector<ctx_test_ptr> cases;
 
@@ -869,6 +958,7 @@ std::vector<ctx_test_ptr> make_kv_cases() {
     cases.push_back(std::make_unique<case_state_restore_fragmented>());
     cases.push_back(std::make_unique<case_noalloc>());
     cases.push_back(std::make_unique<case_comp_padding>());
+    cases.push_back(std::make_unique<case_swa_type>());
 
     return cases;
 }

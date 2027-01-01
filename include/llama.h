@@ -404,11 +404,13 @@ extern "C" {
         ggml_backend_sched_eval_callback cb_eval;
         void * cb_eval_user_data;
 
-        enum ggml_type type_k; // data type for K cache [EXPERIMENTAL]
-        enum ggml_type type_v; // data type for V cache [EXPERIMENTAL]
+        enum ggml_type type_k;   // data type for K cache [EXPERIMENTAL]
+        enum ggml_type type_v;   // data type for V cache [EXPERIMENTAL]
+        enum ggml_type type_act; // data type for activations: GGML_TYPE_F32, or GGML_TYPE_BF16 where the model and the devices support it (else F32) [EXPERIMENTAL]
 
         size_t moe_cache_size;      // device cache in bytes for the experts kept in host memory, split among the devices like the layers, 0 = disabled [EXPERIMENTAL]
         float  moe_cache_cpu_share; // share of the MoE cache misses computed on the CPU instead of uploaded, 0 = all uploaded [EXPERIMENTAL]
+        size_t moe_cache_host_size; // host RAM tier in bytes between the device cache and the model files, 0 = disabled [EXPERIMENTAL]
 
         // directory for a file that holds the K/V of the sparse attention layers, mapped to host memory, nullptr = off
         // Linux and macOS only [EXPERIMENTAL]
@@ -441,6 +443,12 @@ extern "C" {
         // a source/target/parent context
         // can be utilized in various ways, for example by sharing results or llama_memory between 2 contexts
         struct llama_context * ctx_other;
+
+        // data type for the K / V cache of the sliding-window layers of models that keep a separate SWA cache.
+        // GGML_TYPE_COUNT: same as type_k / type_v. Ignored otherwise. [EXPERIMENTAL]
+        // Start from llama_context_default_params(): a zero-initialized struct leaves these as GGML_TYPE_F32 (value 0), not as inherit.
+        enum ggml_type type_k_swa;
+        enum ggml_type type_v_swa;
     };
 
     struct llama_model_tensor_override {

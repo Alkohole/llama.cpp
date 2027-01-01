@@ -328,6 +328,8 @@ static llama_model * llama_model_mapping(llm_arch arch, const llama_model_params
             return new llama_model_hy_v4(params);
         case LLM_ARCH_HY_V4_FLASH:
             return new llama_model_hy_v4_flash(params);
+        case LLM_ARCH_HY_V4_NEXT_DFLY:
+            return new llama_model_hy_v4_next_dfly(params);
         case LLM_ARCH_SMOLLM3:
             return new llama_model_smollm3(params);
         case LLM_ARCH_OPENAI_MOE:
@@ -1343,12 +1345,14 @@ static const std::map<std::string, std::pair<llm_ffn_op_type, llm_ffn_op_type>> 
     { "swish",             { LLM_FFN_SWIGLU,    LLM_FFN_SILU } },
     { "swiglu",            { LLM_FFN_SWIGLU,    LLM_FFN_SWIGLU } },
     { "relu",              { LLM_FFN_REGLU,     LLM_FFN_RELU } },
+    { "relu2",             { LLM_FFN_RELU_SQR,  LLM_FFN_RELU_SQR } },
     { "reglu",             { LLM_FFN_REGLU,     LLM_FFN_REGLU } },
 };
 
 // transformers names, "gelu" is the exact (erf) variant
 static const std::map<std::string, ggml_unary_op> LLM_CLS_ACT_TYPES_FROM_STRING = {
     { "gelu", GGML_UNARY_OP_GELU_ERF },
+    { "relu", GGML_UNARY_OP_RELU     },
     { "silu", GGML_UNARY_OP_SILU     },
     { "tanh", GGML_UNARY_OP_TANH     },
 };
@@ -3136,6 +3140,8 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params, 
             /* no_alloc          */ params.no_alloc,
             /* attn_type_k       */ params.type_k,
             /* attn_type_v       */ params.type_v,
+            /* attn_type_k_swa   */ params.type_k_swa,
+            /* attn_type_v_swa   */ params.type_v_swa,
             /* attn_v_trans      */ !cparams.flash_attn,
             /* attn_swa_full     */ params.swa_full,
             /* attn_kv_size      */ cparams.n_ctx_seq,
@@ -3230,6 +3236,8 @@ llama_memory_i * llama_model::create_memory_attn(const llama_memory_params & par
                 params.no_alloc,
                 params.type_k,
                 params.type_v,
+                params.type_k_swa,
+                params.type_v_swa,
                 !cparams.flash_attn,
                 cparams.offload_kqv,
                 params.swa_full,
@@ -3275,6 +3283,8 @@ llama_model::memory_layers llama_model::get_memory_layers_trunk() const {
 
 ggml_cgraph * llama_model::build_graph(const llm_graph_params & params) const {
     std::unique_ptr<llm_graph_context> llm = build_arch_graph(params);
+
+    llm->build_out_f32();
 
     // add on pooling layer
     llm->build_pooling(cls, cls_b, cls_out, cls_out_b, cls_norm);
@@ -3533,6 +3543,7 @@ llama_rope_type llama_model_rope_type(const llama_model * model) {
             // VL files carry mrope sections; text-only files keep NORM rope
             return model->hparams.use_mrope() ? LLAMA_ROPE_TYPE_MROPE : LLAMA_ROPE_TYPE_NORM;
         // HY_V4 rotates consecutive pairs, matching the reference implementation
+        case LLM_ARCH_HY_V4_NEXT_DFLY:
         case LLM_ARCH_HY_V4:
             return LLAMA_ROPE_TYPE_NORM;
         // HY_V4_FLASH keeps the interleaved rope rows and reorders them in the graph for M-RoPE (see src/models/hy-v4-flash.cpp)
@@ -3788,8 +3799,7 @@ bool llama_model_has_encoder(const llama_model * model) {
         case LLM_ARCH_T5:
         case LLM_ARCH_T5ENCODER:
         case LLM_ARCH_COHERE_ASR_V2:
-        case LLM_ARCH_EAGLE3:
-        case LLM_ARCH_DFLASH:    return true;
+        case LLM_ARCH_EAGLE3:    return true;
         default:                 return false;
     }
 }
