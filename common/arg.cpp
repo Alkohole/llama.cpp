@@ -3091,6 +3091,30 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         // we define this arg on both COMMON and EXPORT_LORA, so when showing help message of export-lora, it will be categorized as "example-specific" arg
     ).set_examples({LLAMA_EXAMPLE_COMMON, LLAMA_EXAMPLE_EXPORT_LORA}));
     add_opt(common_arg(
+        {"--lora-device"}, "DEVICE",
+        "device to load LoRA adapters to (none or CPU0 = CPU, default: follow the base model layers)\n"
+        "use --list-devices to see a list of available devices",
+        [](common_params & params, const std::string & value) {
+            ggml_backend_load_all();
+            if (value == "none") {
+                params.lora_device = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+                if (!params.lora_device) {
+                    throw std::invalid_argument("no CPU backend found");
+                }
+                return;
+            }
+            // unlike parse_device_list, CPU devices are allowed here
+            auto names = string_split<std::string>(value, ',');
+            if (names.size() != 1) {
+                throw std::invalid_argument("only one device may be specified for lora");
+            }
+            params.lora_device = ggml_backend_dev_by_name(names.front().c_str());
+            if (!params.lora_device) {
+                throw std::invalid_argument(string_format("invalid device: %s", names.front().c_str()));
+            }
+        }
+    ).set_examples({LLAMA_EXAMPLE_COMMON}).set_env("LLAMA_ARG_LORA_DEVICE"));
+    add_opt(common_arg(
         {"--control-vector"}, "FNAME",
         "add a control vector\nnote: use comma-separated values to add multiple control vectors",
         [](common_params & params, const std::string & value) {
